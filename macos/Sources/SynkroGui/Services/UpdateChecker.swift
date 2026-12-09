@@ -41,7 +41,7 @@ public final class UpdateChecker {
             self.currentVersion = current
         } else {
             let bundleVersion = bundle.infoDictionary?["CFBundleShortVersionString"] as? String
-            self.currentVersion = bundleVersion ?? "0.1.4"
+            self.currentVersion = bundleVersion ?? "0.1.5"
         }
     }
 
@@ -80,7 +80,7 @@ public final class UpdateChecker {
                     status = .upToDate(currentVersion: currentVersion)
                 }
             } else if httpResponse.statusCode == 404 {
-                status = .upToDate(currentVersion: currentVersion)
+                status = .error(message: "No published releases found (HTTP 404).")
             } else if httpResponse.statusCode == 403 {
                 status = .error(message: "GitHub API rate limit exceeded. Try again later.")
             } else {
@@ -92,16 +92,48 @@ public final class UpdateChecker {
     }
 
     nonisolated public static func isVersion(_ v1: String, newerThan v2: String) -> Bool {
-        let v1Components = v1.split(separator: ".").compactMap { Int($0) }
-        let v2Components = v2.split(separator: ".").compactMap { Int($0) }
+        let (v1Nums, v1Pre) = parseSemverParts(v1)
+        let (v2Nums, v2Pre) = parseSemverParts(v2)
 
-        let count = max(v1Components.count, v2Components.count)
+        let count = max(v1Nums.count, v2Nums.count)
         for i in 0..<count {
-            let num1 = i < v1Components.count ? v1Components[i] : 0
-            let num2 = i < v2Components.count ? v2Components[i] : 0
+            let num1 = i < v1Nums.count ? v1Nums[i] : 0
+            let num2 = i < v2Nums.count ? v2Nums[i] : 0
             if num1 > num2 { return true }
             if num1 < num2 { return false }
         }
-        return false
+
+        switch (v1Pre, v2Pre) {
+        case (nil, nil):
+            return false
+        case (nil, .some):
+            return true
+        case (.some, nil):
+            return false
+        case (.some(let p1), .some(let p2)):
+            return p1 > p2
+        }
+    }
+
+    nonisolated private static func parseSemverParts(_ raw: String) -> ([Int], String?) {
+        var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("v") || clean.hasPrefix("V") {
+            clean.removeFirst()
+        }
+        if let plusIdx = clean.firstIndex(of: "+") {
+            clean = String(clean[..<plusIdx])
+        }
+        let pre: String?
+        let core: String
+        if let dashIdx = clean.firstIndex(of: "-") {
+            core = String(clean[..<dashIdx])
+            let suffix = String(clean[clean.index(after: dashIdx)...])
+            pre = suffix.isEmpty ? nil : suffix
+        } else {
+            core = clean
+            pre = nil
+        }
+        let nums = core.split(separator: ".").compactMap { Int($0) }
+        return (nums, pre)
     }
 }

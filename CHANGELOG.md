@@ -3,6 +3,18 @@
 All notable changes to Synkrophase GUI are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-09
+
+### Changed
+- **IPC Model Alignment (`IpcModels.swift`)**: Added optional `session_addr` and `clock_port` fields to `PeerInfo`, optional `zone` to `DriftMetrics`, and aligned `NetworkStats` with daemon telemetry (`rtt_us`, `srtt_us`, `rttvar_us`, `rto_us`, `stale_anchors_dropped`, `clock_samples_lost`).
+- **Live Core Engine Version & Updated Sync Threshold (`AboutView.swift`, `TrackCardView.swift`)**: Replaced hardcoded `AboutView` core engine string with dynamic asynchronous `synkro --version` resolution, and aligned the green drift indicator threshold with the daemon's `80ms` Zone 1 deadband.
+- **macOS Bundle Permission Metadata (`package_app.sh`)**: Added `NSAppleEventsUsageDescription`, `NSLocalNetworkUsageDescription`, and `NSBonjourServices` (`_synkrophase._udp`) to the packaged `Info.plist`.
+
+### Fixed
+- **Unix Socket Stability & Non-Blocking I/O (`DaemonIpcClient.swift`)**: Enabled `SO_NOSIGPIPE`, checked `POLLOUT`/`SO_ERROR` on non-blocking `EINPROGRESS` connects, handled negative `read()` errors cleanly, replaced single `Darwin.write` calls with a full partial-write loop, and deduplicated connection state callbacks to eliminate `.connecting` flapping on stale sockets.
+- **ViewModel Lifecycle & Invite Parsing (`SynkroViewModel.swift`, `OfflineView.swift`)**: Switched daemon stop IPC method from `"stop"` to `"shutdown"`, reset all session/track/peer/drift state on disconnect, added 600ms optimistic grace windows for play/pause and seek, gated and throttled volume updates (`80ms`), drained subprocess pipes concurrently before exit wait, guarded watchdog auto-retry when already connected, resolved bundled binaries first, and added case-insensitive invite + `--leader-clock-port` parsing.
+- **Update Checker Accuracy (`UpdateChecker.swift`)**: Reported HTTP 404 responses as explicit release-not-found errors instead of up-to-date, and implemented SemVer pre-release and build-metadata version comparisons.
+
 ## [0.1.4] - 2026-11-07
 
 ### Added

@@ -50,7 +50,7 @@ cat <<EOF > "${CONTENTS_DIR}/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.4</string>
+    <string>0.1.5</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSUIElement</key>
@@ -59,6 +59,14 @@ cat <<EOF > "${CONTENTS_DIR}/Info.plist"
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Synkrophase controls Apple Music and Spotify playback via Apple Events to keep playback synchronized across peers.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Synkrophase discovers and synchronizes playback with peers on your local network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_synkrophase._udp</string>
+    </array>
 </dict>
 </plist>
 EOF

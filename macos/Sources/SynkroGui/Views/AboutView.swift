@@ -5,6 +5,7 @@ public struct AboutView: View {
     @Binding public var isPresented: Bool
     @State private var updateChecker = UpdateChecker()
     @State private var copiedCommand = false
+    @State private var coreVersion = "Checking..."
 
     public init(isPresented: Binding<Bool>) {
         self._isPresented = isPresented
@@ -76,7 +77,7 @@ public struct AboutView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("synkro v0.8.3")
+                    Text(coreVersion)
                         .font(.caption.monospaced())
                         .foregroundStyle(.primary)
                 }
@@ -262,5 +263,44 @@ public struct AboutView: View {
             }
         }
         .padding(.vertical, 2)
+        .task {
+            coreVersion = await Self.fetchCoreVersion()
+        }
+    }
+
+    private static func fetchCoreVersion() async -> String {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let binary = SynkroViewModel.resolveSynkroBinary()
+                let process = Process()
+                let pipe = Pipe()
+
+                if binary == "synkro" {
+                    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                    process.arguments = ["synkro", "--version"]
+                } else {
+                    process.executableURL = URL(fileURLWithPath: binary)
+                    process.arguments = ["--version"]
+                }
+
+                process.standardOutput = pipe
+                process.standardError = FileHandle.nullDevice
+
+                do {
+                    try process.run()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
+                    let output = String(data: data, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if process.terminationStatus == 0 && !output.isEmpty {
+                        continuation.resume(returning: output)
+                    } else {
+                        continuation.resume(returning: "Not installed")
+                    }
+                } catch {
+                    continuation.resume(returning: "Not installed")
+                }
+            }
+        }
     }
 }

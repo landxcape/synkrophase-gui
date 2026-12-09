@@ -19,6 +19,7 @@ public final class DaemonIpcClient: @unchecked Sendable {
     private var readSource: (any DispatchSourceRead)?
     private var isRunning: Bool = false
     private var isConnected: Bool = false
+    private var currentState: ConnectionState = .disconnected
     private var nextRequestId: UInt64 = 10
     private var pendingContinuations: [UInt64: CheckedContinuation<IpcResponse, Error>] = [:]
     private var readBuffer = Data()
@@ -57,6 +58,8 @@ public final class DaemonIpcClient: @unchecked Sendable {
     }
 
     private func notifyState(_ state: ConnectionState) {
+        guard state != self.currentState else { return }
+        self.currentState = state
         if state == .connected {
             self.isConnected = true
         } else if state == .disconnected {
@@ -70,22 +73,21 @@ public final class DaemonIpcClient: @unchecked Sendable {
 
         if FileManager.default.fileExists(atPath: socketPath) {
             if socketFd < 0 {
-                notifyState(.connecting)
                 if connectSocket() {
                     notifyState(.connected)
                     // Send initial subscription handshake
                     Task { [weak self] in
                         _ = try? await self?.sendRequest(method: "subscribe")
                     }
-                } else {
+                } else if currentState != .disconnected {
                     notifyState(.disconnected)
                 }
             }
         } else {
             if socketFd >= 0 {
                 closeSocket()
-                notifyState(.disconnected)
             }
+            notifyState(.disconnected)
         }
 
         queue.asyncAfter(deadline: .now() + .milliseconds(500)) { [weak self] in
@@ -98,6 +100,9 @@ public final class DaemonIpcClient: @unchecked Sendable {
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
+
+        var one: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
 
         // Set non-blocking
         let flags = fcntl(fd, F_GETFL, 0)
@@ -128,15 +133,28 @@ public final class DaemonIpcClient: @unchecked Sendable {
             }
         }
 
-        // On non-blocking sockets, 0 means connected, EINPROGRESS means connect in progress
-        if connectResult == 0 || errno == EINPROGRESS {
+        if connectResult == 0 {
             self.socketFd = fd
             setupReadSource(fd)
             return true
-        } else {
-            Darwin.close(fd)
-            return false
         }
+
+        if errno == EINPROGRESS {
+            var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+            let pollRes = Darwin.poll(&pfd, 1, 200)
+            if pollRes > 0 {
+                var soErr: Int32 = 0
+                var errLen = socklen_t(MemoryLayout<Int32>.size)
+                if getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &errLen) == 0 && soErr == 0 {
+                    self.socketFd = fd
+                    setupReadSource(fd)
+                    return true
+                }
+            }
+        }
+
+        Darwin.close(fd)
+        return false
     }
 
     private func setupReadSource(_ fd: Int32) {
@@ -158,6 +176,12 @@ public final class DaemonIpcClient: @unchecked Sendable {
                 // EOF - Daemon closed connection
                 self.closeSocket()
                 self.notifyState(.disconnected)
+            } else {
+                let err = errno
+                if err != EAGAIN && err != EWOULDBLOCK && err != EINTR {
+                    self.closeSocket()
+                    self.notifyState(.disconnected)
+                }
             }
         }
         source.setCancelHandler {
@@ -220,14 +244,35 @@ public final class DaemonIpcClient: @unchecked Sendable {
 
                 self.pendingContinuations[reqId] = continuation
 
-                data.withUnsafeBytes { rawBuffer in
-                    if let ptr = rawBuffer.baseAddress {
-                        let sent = Darwin.write(self.socketFd, ptr, data.count)
-                        if sent < 0 {
-                            self.pendingContinuations.removeValue(forKey: reqId)
-                            continuation.resume(throwing: NSError(domain: "SynkroIpc", code: -3, userInfo: [NSLocalizedDescriptionKey: "Write failed"]))
+                var totalWritten = 0
+                let writeSucceeded: Bool = data.withUnsafeBytes { rawBuffer in
+                    guard let basePtr = rawBuffer.baseAddress else { return false }
+                    while totalWritten < data.count {
+                        let remaining = data.count - totalWritten
+                        let sent = Darwin.write(self.socketFd, basePtr.advanced(by: totalWritten), remaining)
+                        if sent > 0 {
+                            totalWritten += sent
+                            continue
                         }
+                        let err = errno
+                        if sent < 0 && err == EINTR {
+                            continue
+                        }
+                        if sent < 0 && (err == EAGAIN || err == EWOULDBLOCK) {
+                            var pfd = pollfd(fd: self.socketFd, events: Int16(POLLOUT), revents: 0)
+                            let pollRes = Darwin.poll(&pfd, 1, 500)
+                            if pollRes > 0 && (pfd.revents & Int16(POLLOUT)) != 0 {
+                                continue
+                            }
+                        }
+                        return false
                     }
+                    return true
+                }
+
+                if !writeSucceeded {
+                    self.closeSocket()
+                    self.notifyState(.disconnected)
                 }
             }
         }

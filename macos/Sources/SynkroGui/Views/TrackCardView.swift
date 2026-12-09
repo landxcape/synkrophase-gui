@@ -39,7 +39,7 @@ public struct TrackCardView: View {
                 if viewModel.driftOffsetUs != 0 {
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(abs(viewModel.driftOffsetUs) < 50_000 ? Color.green : Color.orange)
+                            .fill(abs(viewModel.driftOffsetUs) < 80_000 ? Color.green : Color.orange)
                             .frame(width: 5, height: 5)
 
                         Text(formattedDrift)

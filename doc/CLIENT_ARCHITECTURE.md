@@ -114,15 +114,21 @@ Emitted on peer join, heartbeat update, role change, or departure:
 ```json
 {
   "event": "peer_update",
-  "data": [
-    {
-      "device_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-      "name": "MacBook-Pro",
-      "role": "Leader",
-      "clock_offset_us": 0,
-      "last_seen_epoch_ms": 1729312000000
-    }
-  ]
+  "data": {
+    "peers": [
+      {
+        "device_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+        "name": "MacBook-Pro",
+        "role": "Leader",
+        "clock_offset_us": 0,
+        "last_seen": 1729312000000,
+        "session_addr": "192.168.1.100:5871",
+        "clock_port": 5870
+      }
+    ],
+    "role": "Leader",
+    "is_leader": true
+  }
 }
 ```
 
@@ -133,9 +139,8 @@ Emitted with microsecond timeline drift reconciliation metrics:
   "event": "drift_update",
   "data": {
     "offset_us": 120,
-    "status": "InSync",
-    "target_position_us": 45500120,
-    "measured_position_us": 45500000
+    "zone": 1,
+    "status": "Locked (<80ms)"
   }
 }
 ```
@@ -147,8 +152,11 @@ Emitted with PTP clock network telemetry:
   "event": "network_update",
   "data": {
     "rtt_us": 850,
-    "jitter_us": 45,
-    "sync_uncertainty_us": 20
+    "srtt_us": 820,
+    "rttvar_us": 45,
+    "rto_us": 50000,
+    "stale_anchors_dropped": 0,
+    "clock_samples_lost": 0
   }
 }
 ```
@@ -197,7 +205,7 @@ The standard popover window ($\approx 320\text{px} \times 280\text{px}$) consist
 1. **Dynamic Menu Bar Icon**:
    - `waveform` animation when playing in sync.
    - `waveform.slash` when paused.
-   - Warning badge when daemon is offline or drift $> 50\text{ms}$.
+   - Warning badge when daemon is offline or drift $> 80\text{ms}$.
 2. **Room & Role Header**:
    - Room Code with click-to-copy button.
    - User Role badge (`Leader`, `Moderator`, `Listener`).

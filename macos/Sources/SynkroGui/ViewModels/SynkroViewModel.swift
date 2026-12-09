@@ -31,45 +31,80 @@ public final class SynkroViewModel {
     public struct JoinCredentials: Equatable, Sendable {
         public let roomCode: String
         public let leaderAddr: String?
+        public let leaderClockPort: UInt16?
 
-        public init(roomCode: String, leaderAddr: String? = nil) {
+        public init(roomCode: String, leaderAddr: String? = nil, leaderClockPort: UInt16? = nil) {
             self.roomCode = roomCode
             self.leaderAddr = leaderAddr
+            self.leaderClockPort = leaderClockPort
         }
 
         public static func parse(_ rawInput: String) -> JoinCredentials {
             let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = trimmed.lowercased()
 
-            // 1. Check for CLI command: synkro join <ROOM> [--leader-addr <ADDR>]
-            if trimmed.contains("synkro join") {
-                let parts = trimmed.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+            // 1. Check for CLI command: synkro join <ROOM> [--leader-addr <ADDR>] [--leader-clock-port <PORT>]
+            if lower.contains("synkro join") || lower.contains("synkro daemon start join") || lower.contains("synkro daemon run join") {
+                let parts = trimmed.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
                 var extractedRoom = ""
                 var extractedAddr: String? = nil
+                var extractedClockPort: UInt16? = nil
                 var i = 0
                 while i < parts.count {
-                    if parts[i] == "join" && i + 1 < parts.count {
-                        extractedRoom = parts[i + 1]
+                    let tokenLower = parts[i].lowercased()
+                    if tokenLower == "join" && i + 1 < parts.count {
+                        let nextLower = parts[i + 1].lowercased()
+                        if !nextLower.hasPrefix("-") {
+                            extractedRoom = parts[i + 1]
+                            i += 2
+                            continue
+                        }
+                    }
+                    if tokenLower == "--leader-addr" && i + 1 < parts.count {
+                        extractedAddr = parts[i + 1]
                         i += 2
                         continue
                     }
-                    if parts[i] == "--leader-addr" && i + 1 < parts.count {
-                        extractedAddr = parts[i + 1]
+                    if tokenLower.hasPrefix("--leader-addr=") {
+                        let val = String(parts[i].dropFirst("--leader-addr=".count))
+                        if !val.isEmpty {
+                            extractedAddr = val
+                        }
+                        i += 1
+                        continue
+                    }
+                    if tokenLower == "--leader-clock-port" && i + 1 < parts.count {
+                        extractedClockPort = UInt16(parts[i + 1])
                         i += 2
+                        continue
+                    }
+                    if tokenLower.hasPrefix("--leader-clock-port=") {
+                        let val = String(parts[i].dropFirst("--leader-clock-port=".count))
+                        extractedClockPort = UInt16(val)
+                        i += 1
                         continue
                     }
                     i += 1
                 }
                 if !extractedRoom.isEmpty {
-                    return JoinCredentials(roomCode: extractedRoom.uppercased(), leaderAddr: extractedAddr)
+                    return JoinCredentials(
+                        roomCode: extractedRoom.uppercased(),
+                        leaderAddr: extractedAddr,
+                        leaderClockPort: extractedClockPort
+                    )
                 }
             }
 
-            // 2. Check for URI: synkro://<ROOM>/join?leader=<ADDR>
-            if trimmed.hasPrefix("synkro://") {
+            // 2. Check for URI: synkro://<ROOM>/join?leader=<ADDR>&clock_port=<PORT>
+            if lower.hasPrefix("synkro://") {
                 if let url = URL(string: trimmed), let host = url.host {
                     let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-                    let leader = queryItems?.first(where: { $0.name == "leader" })?.value
-                    return JoinCredentials(roomCode: host.uppercased(), leaderAddr: leader)
+                    let leader = queryItems?.first(where: { $0.name.lowercased() == "leader" })?.value
+                    let clockPort = queryItems?
+                        .first(where: { $0.name.lowercased() == "clock_port" })?
+                        .value
+                        .flatMap(UInt16.init)
+                    return JoinCredentials(roomCode: host.uppercased(), leaderAddr: leader, leaderClockPort: clockPort)
                 }
             }
 
@@ -79,17 +114,17 @@ public final class SynkroViewModel {
                 if split.count == 2 {
                     let room = split[0].trimmingCharacters(in: .whitespaces).uppercased()
                     let addr = split[1].trimmingCharacters(in: .whitespaces)
-                    return JoinCredentials(roomCode: room, leaderAddr: addr.isEmpty ? nil : addr)
+                    return JoinCredentials(roomCode: room, leaderAddr: addr.isEmpty ? nil : addr, leaderClockPort: nil)
                 }
             }
 
-            return JoinCredentials(roomCode: trimmed.uppercased(), leaderAddr: nil)
+            return JoinCredentials(roomCode: trimmed.uppercased(), leaderAddr: nil, leaderClockPort: nil)
         }
     }
 
     public enum DaemonLaunchMode: Sendable, Equatable {
         case host(roomCode: String? = nil)
-        case join(roomCode: String, leaderAddr: String? = nil)
+        case join(roomCode: String, leaderAddr: String? = nil, leaderClockPort: UInt16? = nil)
 
         public var arguments: [String] {
             var args = ["daemon", "start"]
@@ -99,12 +134,16 @@ public final class SynkroViewModel {
                 if let code = roomCode, !code.trimmingCharacters(in: .whitespaces).isEmpty {
                     args.append(code.trimmingCharacters(in: .whitespaces))
                 }
-            case .join(let roomCode, let leaderAddr):
+            case .join(let roomCode, let leaderAddr, let leaderClockPort):
                 args.append("join")
                 args.append(roomCode.trimmingCharacters(in: .whitespaces))
                 if let addr = leaderAddr, !addr.trimmingCharacters(in: .whitespaces).isEmpty {
                     args.append("--leader-addr")
                     args.append(addr.trimmingCharacters(in: .whitespaces))
+                }
+                if let clockPort = leaderClockPort, clockPort != 5870 {
+                    args.append("--leader-clock-port")
+                    args.append(String(clockPort))
                 }
             }
             return args
@@ -114,6 +153,9 @@ public final class SynkroViewModel {
     private let ipcClient: DaemonIpcClient
     private var timelineTimer: Timer?
     private var launchWatchdogTask: Task<Void, Never>?
+    private var optimisticPlayPauseUntil: Date?
+    private var optimisticSeekUntil: Date?
+    private var volumeThrottleTask: Task<Void, Never>?
 
     public init(ipcClient: DaemonIpcClient = DaemonIpcClient()) {
         self.ipcClient = ipcClient
@@ -149,7 +191,23 @@ public final class SynkroViewModel {
                 await fetchStatus()
             }
         } else if state == .disconnected {
+            self.roomCode = ""
+            self.role = .listener
             self.isPlaying = false
+            self.trackTitle = "No Track Active"
+            self.trackArtist = ""
+            self.trackAlbum = ""
+            self.positionSec = 0.0
+            self.durationSec = 0.0
+            self.driftOffsetUs = 0
+            self.driftStatus = "Idle"
+            self.peers = []
+            self.leaderAddr = nil
+            self.isScrubbing = false
+            self.optimisticPlayPauseUntil = nil
+            self.optimisticSeekUntil = nil
+            self.volumeThrottleTask?.cancel()
+            self.volumeThrottleTask = nil
         }
     }
 
@@ -160,17 +218,38 @@ public final class SynkroViewModel {
         case "playback_update":
             if let data = try? JSONEncoder().encode(event.data),
                let state = try? decoder.decode(PlaybackState.self, from: data) {
-                self.isPlaying = state.isPlaying
-                if !self.isScrubbing {
-                    self.positionSec = Double(state.positionUs) / 1_000_000.0
+                let now = Date()
+                if let until = self.optimisticPlayPauseUntil {
+                    if state.isPlaying == self.isPlaying || now >= until {
+                        self.optimisticPlayPauseUntil = nil
+                        self.isPlaying = state.isPlaying
+                    }
+                } else {
+                    self.isPlaying = state.isPlaying
                 }
+
+                if !self.isScrubbing {
+                    let incomingPos = Double(state.positionUs) / 1_000_000.0
+                    if let until = self.optimisticSeekUntil {
+                        if abs(incomingPos - self.positionSec) < 0.75 || now >= until {
+                            self.optimisticSeekUntil = nil
+                            self.positionSec = incomingPos
+                        }
+                    } else {
+                        self.positionSec = incomingPos
+                    }
+                }
+
                 if let meta = state.metadata {
                     self.trackTitle = meta.title
                     self.trackArtist = meta.artist ?? ""
                     self.trackAlbum = meta.album ?? ""
-                    if let durUs = meta.durationUs {
-                        self.durationSec = Double(durUs) / 1_000_000.0
-                    }
+                    self.durationSec = meta.durationUs.map { Double($0) / 1_000_000.0 } ?? 0.0
+                } else {
+                    self.trackTitle = "No Track Active"
+                    self.trackArtist = ""
+                    self.trackAlbum = ""
+                    self.durationSec = 0.0
                 }
             }
 
@@ -240,6 +319,7 @@ public final class SynkroViewModel {
     public func togglePlayPause() {
         guard role != .listener else { return }
         let nextPlaying = !isPlaying
+        self.optimisticPlayPauseUntil = Date().addingTimeInterval(0.6)
         self.isPlaying = nextPlaying // Optimistic UI update
 
         Task {
@@ -264,6 +344,7 @@ public final class SynkroViewModel {
 
     public func seek(to seconds: Double) {
         guard role != .listener else { return }
+        self.optimisticSeekUntil = Date().addingTimeInterval(0.6)
         self.positionSec = seconds
         self.isScrubbing = false
 
@@ -274,12 +355,17 @@ public final class SynkroViewModel {
     }
 
     public func setVolume(_ newVolume: Double) {
-        self.volume = newVolume
-        let intVol = Int(newVolume.rounded())
+        guard role != .listener else { return }
+        let clamped = min(max(newVolume, 0.0), 100.0)
+        self.volume = clamped
+        let intVol = Int(clamped.rounded())
 
-        Task {
+        volumeThrottleTask?.cancel()
+        volumeThrottleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            guard !Task.isCancelled, let self = self else { return }
             let params = AnyCodable.dictionary(["level": .int(intVol)])
-            _ = try? await ipcClient.sendRequest(method: "volume", params: params)
+            _ = try? await self.ipcClient.sendRequest(method: "volume", params: params)
         }
     }
 
@@ -358,6 +444,11 @@ public final class SynkroViewModel {
                 if let report = report, !report.repairsApplied.isEmpty {
                     self.autoRepairMessage = "Repaired: \(report.repairsApplied.joined(separator: ", ")). Retrying launch..."
                     try? await Task.sleep(nanoseconds: 800_000_000)
+                    guard self.connectionState != .connected else {
+                        self.isStartingDaemon = false
+                        self.autoRepairMessage = nil
+                        return
+                    }
                     self.autoRepairMessage = nil
                     self.launchDaemon(mode: mode, isAutoRetry: true)
                     return
@@ -384,6 +475,11 @@ public final class SynkroViewModel {
                 if let report = report, !report.repairsApplied.isEmpty {
                     self.autoRepairMessage = "Repaired: \(report.repairsApplied.joined(separator: ", ")). Retrying launch..."
                     try? await Task.sleep(nanoseconds: 800_000_000)
+                    guard self.connectionState != .connected else {
+                        self.isStartingDaemon = false
+                        self.autoRepairMessage = nil
+                        return
+                    }
                     self.autoRepairMessage = nil
                     self.launchDaemon(mode: mode, isAutoRetry: true)
                     return
@@ -432,9 +528,13 @@ public final class SynkroViewModel {
 
     public func stopDaemon() {
         Task {
-            _ = try? await ipcClient.sendRequest(method: "stop")
+            _ = try? await ipcClient.sendRequest(method: "shutdown")
             _ = await executeSynkro(arguments: ["daemon", "stop"])
         }
+    }
+
+    private final class DataBox: @unchecked Sendable {
+        var data = Data()
     }
 
     private func executeSynkro(arguments: [String]) async -> (status: Int32, stdout: String, stderr: String) {
@@ -458,11 +558,26 @@ public final class SynkroViewModel {
 
                 do {
                     try process.run()
+                    let group = DispatchGroup()
+                    let stdoutBox = DataBox()
+                    let stderrBox = DataBox()
+
+                    group.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        stdoutBox.data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+                    group.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        stderrBox.data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+
                     process.waitUntilExit()
-                    let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                    let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                    let stdoutStr = String(data: stdoutData, encoding: .utf8) ?? ""
-                    let stderrStr = String(data: stderrData, encoding: .utf8) ?? ""
+                    group.wait()
+
+                    let stdoutStr = String(data: stdoutBox.data, encoding: .utf8) ?? ""
+                    let stderrStr = String(data: stderrBox.data, encoding: .utf8) ?? ""
                     continuation.resume(returning: (process.terminationStatus, stdoutStr, stderrStr))
                 } catch {
                     continuation.resume(returning: (-1, "", error.localizedDescription))
@@ -471,12 +586,19 @@ public final class SynkroViewModel {
         }
     }
 
-    nonisolated private func findSynkroBinary() -> String {
-        var candidates = [
+    nonisolated public static func resolveSynkroBinary() -> String {
+        var candidates: [String] = []
+        if let execDir = Bundle.main.executableURL?.deletingLastPathComponent() {
+            candidates.append(execDir.appendingPathComponent("synkro").path)
+        }
+        if let resourceDir = Bundle.main.resourceURL {
+            candidates.append(resourceDir.appendingPathComponent("synkro").path)
+        }
+        candidates.append(contentsOf: [
             "/opt/homebrew/bin/synkro",
             "/usr/local/bin/synkro",
             FileManager.default.homeDirectoryForCurrentUser.path + "/.cargo/bin/synkro"
-        ]
+        ])
 
         let currentDir = FileManager.default.currentDirectoryPath
         candidates.append(contentsOf: [
@@ -492,5 +614,9 @@ public final class SynkroViewModel {
             }
         }
         return "synkro"
+    }
+
+    nonisolated private func findSynkroBinary() -> String {
+        Self.resolveSynkroBinary()
     }
 }

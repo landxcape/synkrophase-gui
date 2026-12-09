@@ -140,6 +140,8 @@ public struct PeerInfo: Codable, Equatable, Identifiable, Sendable {
     public let role: Role
     public let clockOffsetUs: Int64
     public let lastSeenEpochMs: UInt64?
+    public let sessionAddr: String?
+    public let clockPort: UInt16?
 
     enum CodingKeys: String, CodingKey {
         case deviceId = "device_id"
@@ -148,6 +150,8 @@ public struct PeerInfo: Codable, Equatable, Identifiable, Sendable {
         case clockOffsetUs = "clock_offset_us"
         case lastSeen = "last_seen"
         case lastSeenEpochMs = "last_seen_epoch_ms"
+        case sessionAddr = "session_addr"
+        case clockPort = "clock_port"
     }
 
     public init(from decoder: Decoder) throws {
@@ -158,6 +162,8 @@ public struct PeerInfo: Codable, Equatable, Identifiable, Sendable {
         self.clockOffsetUs = try container.decode(Int64.self, forKey: .clockOffsetUs)
         self.lastSeenEpochMs = (try? container.decodeIfPresent(UInt64.self, forKey: .lastSeen))
             ?? (try? container.decodeIfPresent(UInt64.self, forKey: .lastSeenEpochMs))
+        self.sessionAddr = try container.decodeIfPresent(String.self, forKey: .sessionAddr)
+        self.clockPort = try container.decodeIfPresent(UInt16.self, forKey: .clockPort)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -167,14 +173,26 @@ public struct PeerInfo: Codable, Equatable, Identifiable, Sendable {
         try container.encode(role, forKey: .role)
         try container.encode(clockOffsetUs, forKey: .clockOffsetUs)
         try container.encodeIfPresent(lastSeenEpochMs, forKey: .lastSeen)
+        try container.encodeIfPresent(sessionAddr, forKey: .sessionAddr)
+        try container.encodeIfPresent(clockPort, forKey: .clockPort)
     }
 
-    public init(deviceId: String, name: String, role: Role, clockOffsetUs: Int64, lastSeenEpochMs: UInt64? = nil) {
+    public init(
+        deviceId: String,
+        name: String,
+        role: Role,
+        clockOffsetUs: Int64,
+        lastSeenEpochMs: UInt64? = nil,
+        sessionAddr: String? = nil,
+        clockPort: UInt16? = nil
+    ) {
         self.deviceId = deviceId
         self.name = name
         self.role = role
         self.clockOffsetUs = clockOffsetUs
         self.lastSeenEpochMs = lastSeenEpochMs
+        self.sessionAddr = sessionAddr
+        self.clockPort = clockPort
     }
 }
 
@@ -193,19 +211,28 @@ public struct PeerUpdateWrapper: Codable, Sendable {
 public struct DriftMetrics: Codable, Equatable, Sendable {
     public let offsetUs: Int64
     public let status: String
+    public let zone: UInt8?
     public let targetPositionUs: Int64?
     public let measuredPositionUs: Int64?
 
     enum CodingKeys: String, CodingKey {
         case offsetUs = "offset_us"
         case status
+        case zone
         case targetPositionUs = "target_position_us"
         case measuredPositionUs = "measured_position_us"
     }
 
-    public init(offsetUs: Int64, status: String, targetPositionUs: Int64? = nil, measuredPositionUs: Int64? = nil) {
+    public init(
+        offsetUs: Int64,
+        status: String,
+        targetPositionUs: Int64? = nil,
+        measuredPositionUs: Int64? = nil,
+        zone: UInt8? = nil
+    ) {
         self.offsetUs = offsetUs
         self.status = status
+        self.zone = zone
         self.targetPositionUs = targetPositionUs
         self.measuredPositionUs = measuredPositionUs
     }
@@ -213,16 +240,39 @@ public struct DriftMetrics: Codable, Equatable, Sendable {
 
 public struct NetworkStats: Codable, Equatable, Sendable {
     public let rttUs: UInt64?
+    public let srttUs: UInt64?
+    public let rttvarUs: UInt64?
     public let jitterUs: UInt64?
+    public let rtoUs: UInt64?
+    public let staleAnchorsDropped: UInt64?
+    public let clockSamplesLost: UInt64?
 
     enum CodingKeys: String, CodingKey {
         case rttUs = "rtt_us"
+        case srttUs = "srtt_us"
+        case rttvarUs = "rttvar_us"
         case jitterUs = "jitter_us"
+        case rtoUs = "rto_us"
+        case staleAnchorsDropped = "stale_anchors_dropped"
+        case clockSamplesLost = "clock_samples_lost"
     }
 
-    public init(rttUs: UInt64? = nil, jitterUs: UInt64? = nil) {
+    public init(
+        rttUs: UInt64? = nil,
+        srttUs: UInt64? = nil,
+        rttvarUs: UInt64? = nil,
+        jitterUs: UInt64? = nil,
+        rtoUs: UInt64? = nil,
+        staleAnchorsDropped: UInt64? = nil,
+        clockSamplesLost: UInt64? = nil
+    ) {
         self.rttUs = rttUs
+        self.srttUs = srttUs
+        self.rttvarUs = rttvarUs
         self.jitterUs = jitterUs
+        self.rtoUs = rtoUs
+        self.staleAnchorsDropped = staleAnchorsDropped
+        self.clockSamplesLost = clockSamplesLost
     }
 }
 

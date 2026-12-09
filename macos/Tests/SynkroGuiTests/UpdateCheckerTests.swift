@@ -48,7 +48,14 @@ final class UpdateCheckerTests: XCTestCase {
         // Empty bundle to verify fallback version default
         let emptyBundle = Bundle(path: "/nonexistent") ?? Bundle()
         let fallbackChecker = UpdateChecker(bundle: emptyBundle)
-        XCTAssertEqual(fallbackChecker.currentVersion, "0.1.4")
+        XCTAssertEqual(fallbackChecker.currentVersion, "0.1.5")
         XCTAssertEqual(fallbackChecker.status, .idle)
+    }
+
+    func testVersionComparisonSemverPrereleaseAndMetadata() {
+        XCTAssertTrue(UpdateChecker.isVersion("0.2.0", newerThan: "0.2.0-beta.1"))
+        XCTAssertFalse(UpdateChecker.isVersion("0.2.0-beta.1", newerThan: "0.2.0"))
+        XCTAssertTrue(UpdateChecker.isVersion("0.2.0-rc.2", newerThan: "0.2.0-rc.1"))
+        XCTAssertFalse(UpdateChecker.isVersion("v0.2.0+build.1", newerThan: "0.2.0"))
     }
 }

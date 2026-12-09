@@ -4,6 +4,7 @@ public struct OfflineView: View {
     public let viewModel: SynkroViewModel
     @State private var joinRoomCode: String = ""
     @State private var joinLeaderAddr: String = ""
+    @State private var joinClockPort: UInt16? = nil
     @State private var showJoinSection: Bool = false
 
     public init(viewModel: SynkroViewModel) {
@@ -141,7 +142,7 @@ public struct OfflineView: View {
                             .padding(.vertical, 6)
                             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .onChange(of: joinLeaderAddr) { _, newValue in
-                                if newValue.contains("synkro join") || newValue.contains("synkro://") {
+                                if looksLikeInvite(newValue) {
                                     handleRoomInput(newValue)
                                 }
                             }
@@ -152,7 +153,8 @@ public struct OfflineView: View {
                             guard !cleanCode.isEmpty else { return }
                             viewModel.launchDaemon(mode: .join(
                                 roomCode: cleanCode,
-                                leaderAddr: cleanAddr.isEmpty ? nil : cleanAddr
+                                leaderAddr: cleanAddr.isEmpty ? nil : cleanAddr,
+                                leaderClockPort: joinClockPort
                             ))
                         }) {
                             HStack(spacing: 6) {
@@ -278,15 +280,24 @@ public struct OfflineView: View {
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
+    private func looksLikeInvite(_ input: String) -> Bool {
+        let lower = input.lowercased()
+        return lower.contains("synkro join")
+            || lower.contains("synkro daemon")
+            || lower.contains("synkro://")
+            || lower.contains("--leader-addr")
+            || input.contains("@")
+    }
+
     private func handleRoomInput(_ input: String) {
-        if input.contains("synkro join") || input.contains("synkro://") || input.contains("@") {
+        if looksLikeInvite(input) {
             let parsed = SynkroViewModel.JoinCredentials.parse(input)
             joinRoomCode = parsed.roomCode
-            if let addr = parsed.leaderAddr {
-                joinLeaderAddr = addr
-            }
+            joinLeaderAddr = parsed.leaderAddr ?? ""
+            joinClockPort = parsed.leaderClockPort
         } else {
             joinRoomCode = input.uppercased()
+            joinClockPort = nil
         }
     }
 }

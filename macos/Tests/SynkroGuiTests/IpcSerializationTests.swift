@@ -179,4 +179,68 @@ final class IpcSerializationTests: XCTestCase {
         XCTAssertEqual(snapshot.role, .leader)
         XCTAssertTrue(snapshot.isPlaying)
     }
+
+    func testDecodePeerInfoWithOptionalEndpointsAndNetworkStats() throws {
+        let peerJson = """
+        {
+            "device_id": "a3f290d1-0000-0000-0000-000000000000",
+            "name": "LivingRoom",
+            "role": "Moderator",
+            "clock_offset_us": -25,
+            "last_seen": 1729312000000,
+            "session_addr": "192.168.1.42:5871",
+            "clock_port": 5970
+        }
+        """.data(using: .utf8)!
+
+        let peer = try JSONDecoder().decode(PeerInfo.self, from: peerJson)
+        XCTAssertEqual(peer.sessionAddr, "192.168.1.42:5871")
+        XCTAssertEqual(peer.clockPort, 5970)
+
+        let statsJson = """
+        {
+            "rtt_us": 1200,
+            "srtt_us": 1350,
+            "rttvar_us": 200,
+            "rto_us": 50000,
+            "stale_anchors_dropped": 2,
+            "clock_samples_lost": 1
+        }
+        """.data(using: .utf8)!
+
+        let stats = try JSONDecoder().decode(NetworkStats.self, from: statsJson)
+        XCTAssertEqual(stats.rttUs, 1200)
+        XCTAssertEqual(stats.srttUs, 1350)
+        XCTAssertEqual(stats.rttvarUs, 200)
+        XCTAssertEqual(stats.rtoUs, 50000)
+        XCTAssertEqual(stats.staleAnchorsDropped, 2)
+        XCTAssertEqual(stats.clockSamplesLost, 1)
+    }
+
+    func testJoinCredentialsParsingExtended() {
+        let cliMixed = SynkroViewModel.JoinCredentials.parse(
+            "SYNKRO JOIN demo9 --Leader-Addr=10.0.0.2:5871 --leader-clock-port=5900"
+        )
+        XCTAssertEqual(cliMixed.roomCode, "DEMO9")
+        XCTAssertEqual(cliMixed.leaderAddr, "10.0.0.2:5871")
+        XCTAssertEqual(cliMixed.leaderClockPort, 5900)
+
+        let uri = SynkroViewModel.JoinCredentials.parse(
+            "SYNKRO://beta4/join?leader=100.64.1.2:5871&clock_port=5901"
+        )
+        XCTAssertEqual(uri.roomCode, "BETA4")
+        XCTAssertEqual(uri.leaderAddr, "100.64.1.2:5871")
+        XCTAssertEqual(uri.leaderClockPort, 5901)
+
+        let launchArgs = SynkroViewModel.DaemonLaunchMode.join(
+            roomCode: "BETA4",
+            leaderAddr: "100.64.1.2:5871",
+            leaderClockPort: 5901
+        ).arguments
+        XCTAssertEqual(launchArgs, [
+            "daemon", "start", "join", "BETA4",
+            "--leader-addr", "100.64.1.2:5871",
+            "--leader-clock-port", "5901"
+        ])
+    }
 }
